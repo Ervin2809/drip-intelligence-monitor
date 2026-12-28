@@ -57,10 +57,7 @@ async def main() -> None:
     source_raw = required("SOURCE_CHAT_ID")
     source = int(source_raw) if source_raw.lstrip("-").isdigit() else source_raw
     token = required("TELEGRAM_BOT_TOKEN")
-    destinations = {
-        "al_store": required("TELEGRAM_ALSTORE_CHAT_ID"),
-        "alxitter": required("TELEGRAM_ALXITTER_CHAT_ID"),
-    }
+    destination = required("TELEGRAM_DESTINATION_CHAT_ID")
     mapping = load_mapping(os.getenv("PRODUCT_LINK_MAP_JSON", "{}"))
     state = load_state()
     last_id = state["last_message_id"]
@@ -84,16 +81,19 @@ async def main() -> None:
                     "other": "📢 INFO DRIP",
                 }
                 source_link = f"https://t.me/c/{str(message.chat_id).replace('-100', '')}/{message_id}"
-                for target, chat_id in destinations.items():
+                output = f"{labels[category]}\n\n{body}"
+                links = []
+                for target, label in (("al_store", "AL-STORE"), ("alxitter", "ALXITTER")):
                     product_link = resolve_product_link(body, mapping, target)
-                    output = f"{labels[category]}\n\n{body}"
                     if product_link:
-                        output += f"\n\n🛒 Link {target.upper()}: {product_link}"
-                    elif category == "new_product":
-                        output += "\n\n⚠️ Link toko belum dipetakan. Jangan gunakan link tebakan."
-                    output += f"\n\nSumber: {source_link}"
-                    await send(bot, token, chat_id, output)
-                log.info("Forwarded source message %s to both stores", message_id)
+                        links.append(f"🛒 Link {label}: {product_link}")
+                if links:
+                    output += "\n\n" + "\n".join(links)
+                elif category == "new_product":
+                    output += "\n\n⚠️ Link toko belum dipetakan. Jangan gunakan link tebakan."
+                output += f"\n\nSumber: {source_link}"
+                await send(bot, token, destination, output)
+                log.info("Forwarded source message %s to shared destination", message_id)
             last_id = message_id
             save_state(last_id)
         log.info("Poll complete; latest processed message id=%s", last_id)
