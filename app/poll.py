@@ -40,14 +40,24 @@ def save_state(last_id: int) -> None:
 
 
 async def send(bot: httpx.AsyncClient, token: str, chat_id: str, text: str) -> None:
-    response = await bot.post(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
-    )
-    response.raise_for_status()
-    body = response.json()
-    if not body.get("ok"):
-        raise RuntimeError(f"Telegram Bot API rejected message: {body}")
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    for attempt in range(8):
+        response = await bot.post(
+            url,
+            json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+        )
+        body = response.json()
+        if response.status_code == 429:
+            retry_after = int(body.get("parameters", {}).get("retry_after", 5))
+            wait_for = max(retry_after, 3)
+            log.warning("Telegram rate limit; waiting %s seconds before retry", wait_for)
+            await asyncio.sleep(wait_for)
+            continue
+        response.raise_for_status()
+        if not body.get("ok"):
+            raise RuntimeError(f"Telegram Bot API rejected message: {body}")
+        return
+    raise RuntimeError("Telegram rate limit persisted after retries; will resume on next run.")
 
 
 async def main() -> None:
@@ -67,7 +77,8 @@ async def main() -> None:
         await client.start()
         entity = await client.get_entity(source)
         messages = await client.get_messages(entity, limit=100, min_id=last_id)
-        for message in reversed(messages):
+        # Keep each run below Telegram group rate limits; remaining messages continue next scheduled run.
+        for message in list(reversed(messages))[:15]:
             message_id = int(message.id)
             body = (message.raw_text or "").strip()
             if body:
@@ -93,6 +104,7 @@ async def main() -> None:
                     output += "\n\n⚠️ Link toko belum dipetakan. Jangan gunakan link tebakan."
                 output += f"\n\nSumber: {source_link}"
                 await send(bot, token, destination, output)
+                await asyncio.sleep(3.2)
                 log.info("Forwarded source message %s to shared destination", message_id)
             last_id = message_id
             save_state(last_id)
