@@ -5,7 +5,7 @@ import re
 from urllib.parse import urlparse
 
 STORE_LINKS = "AL-STORE: https://al-store.biz.id | ALXITTER: https://alxitter.web.id"
-URL_PATTERN = re.compile(r"(?i)(?:https?://|www\\.)[^\\s<>\\]]+")
+URL_PATTERN = re.compile(r"(?i)(?:https?://|www[.])[^ <>]+")
 
 
 def load_mapping(raw: str) -> dict[str, dict[str, str]]:
