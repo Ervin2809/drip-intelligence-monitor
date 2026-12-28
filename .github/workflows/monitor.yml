@@ -1,0 +1,49 @@
+name: Drip announcement monitor
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/5 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: drip-monitor-poll
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout monitor and saved cursor
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Read Drip announcements and forward
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEGRAM_SESSION_STRING: ${{ secrets.TELEGRAM_SESSION_STRING }}
+          SOURCE_CHAT_ID: ${{ secrets.SOURCE_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALSTORE_CHAT_ID: ${{ secrets.TELEGRAM_ALSTORE_CHAT_ID }}
+          TELEGRAM_ALXITTER_CHAT_ID: ${{ secrets.TELEGRAM_ALXITTER_CHAT_ID }}
+          PRODUCT_LINK_MAP_JSON: ${{ secrets.PRODUCT_LINK_MAP_JSON }}
+        run: python -m app.poll
+      - name: Save polling cursor
+        run: |
+          if ! git diff --quiet -- data/seen.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/seen.json
+            git commit -m "chore: update Drip monitor cursor"
+            git push
+          fi
