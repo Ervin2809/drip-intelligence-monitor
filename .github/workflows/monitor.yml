@@ -36,8 +36,7 @@ jobs:
           TELEGRAM_SESSION_STRING: ${{ secrets.TELEGRAM_SESSION_STRING }}
           SOURCE_CHAT_ID: ${{ secrets.SOURCE_CHAT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_ALSTORE_CHAT_ID: ${{ secrets.TELEGRAM_ALSTORE_CHAT_ID }}
-          TELEGRAM_ALXITTER_CHAT_ID: ${{ secrets.TELEGRAM_ALXITTER_CHAT_ID }}
+          TELEGRAM_DESTINATION_CHAT_ID: ${{ secrets.TELEGRAM_DESTINATION_CHAT_ID }}
           PRODUCT_LINK_MAP_JSON: ${{ secrets.PRODUCT_LINK_MAP_JSON }}
         run: python -m app.poll
       - name: Save polling cursor
