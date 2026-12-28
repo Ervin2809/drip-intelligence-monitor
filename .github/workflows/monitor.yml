@@ -28,6 +28,8 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Run code tests
+        env:
+          PYTHONPATH: .
         run: pytest -q
       - name: Read Drip announcements and forward
         env:
