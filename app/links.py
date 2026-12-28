@@ -4,6 +4,9 @@ import json
 import re
 from urllib.parse import urlparse
 
+STORE_LINKS = "AL-STORE: https://al-store.biz.id | ALXITTER: https://alxitter.web.id"
+URL_PATTERN = re.compile(r"(?i)(?:https?://|www\\.)[^\\s<>\\]]+")
+
 
 def load_mapping(raw: str) -> dict[str, dict[str, str]]:
     if not raw.strip():
@@ -22,6 +25,11 @@ def resolve_product_link(text: str, mapping: dict[str, dict[str, str]], target: 
             if candidate and _is_safe_store_url(candidate):
                 return candidate
     return None
+
+
+def rewrite_all_links(text: str) -> str:
+    # Replace every URL supplied by Drip with both owned storefront entry points.
+    return URL_PATTERN.sub(STORE_LINKS, text)
 
 
 def _is_safe_store_url(value: str) -> bool:
