@@ -29,14 +29,17 @@ def required(name: str) -> str:
 
 def load_state() -> dict:
     if not STATE_PATH.exists():
-        return {"last_message_id": 0}
+        return {"last_message_id": 0, "baseline_initialized": False}
     data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-    return {"last_message_id": int(data.get("last_message_id", 0))}
+    return {"last_message_id": int(data.get("last_message_id", 0)), "baseline_initialized": bool(data.get("baseline_initialized", False))}
 
 
-def save_state(last_id: int) -> None:
+def save_state(last_id: int, baseline_initialized: bool = True) -> None:
     STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STATE_PATH.write_text(json.dumps({"last_message_id": last_id}, indent=2) + "\n", encoding="utf-8")
+    STATE_PATH.write_text(
+        json.dumps({"last_message_id": last_id, "baseline_initialized": baseline_initialized}, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
 
 async def send(bot: httpx.AsyncClient, token: str, chat_id: str, text: str) -> None:
@@ -76,6 +79,14 @@ async def main() -> None:
     async with httpx.AsyncClient(timeout=25) as bot:
         await client.start()
         entity = await client.get_entity(source)
+        if not state.get("baseline_initialized", False):
+            latest = await client.get_messages(entity, limit=1)
+            latest_id = int(latest[0].id) if latest else last_id
+            save_state(latest_id, baseline_initialized=True)
+            log.info("Initialized live-monitor baseline at message id=%s; skipped existing messages", latest_id)
+            await client.disconnect()
+            return
+
         messages = await client.get_messages(entity, limit=100, min_id=last_id)
         # Keep each run below Telegram group rate limits; remaining messages continue next scheduled run.
         for message in list(reversed(messages))[:15]:
