@@ -12,7 +12,7 @@ from telethon import TelegramClient
 from telethon.sessions import StringSession
 
 from app.classifier import classify
-from app.links import load_mapping, resolve_product_link
+from app.links import load_mapping, resolve_product_link, rewrite_all_links
 
 load_dotenv()
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(message)s")
@@ -102,8 +102,9 @@ async def main() -> None:
                     "stock_update": "📦 UPDATE STOK",
                     "other": "📢 INFO DRIP",
                 }
-                source_link = f"https://t.me/c/{str(message.chat_id).replace('-100', '')}/{message_id}"
-                output = f"{labels[category]}\n\n{body}"
+                # Replace every Drip URL before forwarding; do not expose source links.
+                safe_body = rewrite_all_links(body)
+                output = f"{labels[category]}\n\n{safe_body}"
                 links = []
                 for target, label in (("al_store", "AL-STORE"), ("alxitter", "ALXITTER")):
                     product_link = resolve_product_link(body, mapping, target)
@@ -113,7 +114,6 @@ async def main() -> None:
                     output += "\n\n" + "\n".join(links)
                 elif category == "new_product":
                     output += "\n\n⚠️ Link toko belum dipetakan. Jangan gunakan link tebakan."
-                output += f"\n\nSumber: {source_link}"
                 await send(bot, token, destination, output)
                 await asyncio.sleep(3.2)
                 log.info("Forwarded source message %s to shared destination", message_id)
