@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+from pathlib import Path
+
+import httpx
+from dotenv import load_dotenv
+from telethon import TelegramClient
+from telethon.sessions import StringSession
+
+from app.classifier import classify
+from app.links import load_mapping, resolve_product_link
+
+load_dotenv()
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("drip-poller")
+STATE_PATH = Path(os.getenv("STATE_PATH", "data/seen.json"))
+
+
+def required(name: str) -> str:
+    value = os.getenv(name, "").strip()
+    if not value:
+        raise RuntimeError(f"Missing required environment variable: {name}")
+    return value
+
+
+def load_state() -> dict:
+    if not STATE_PATH.exists():
+        return {"last_message_id": 0}
+    data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    return {"last_message_id": int(data.get("last_message_id", 0))}
+
+
+def save_state(last_id: int) -> None:
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    STATE_PATH.write_text(json.dumps({"last_message_id": last_id}, indent=2) + "\n", encoding="utf-8")
+
+
+async def send(bot: httpx.AsyncClient, token: str, chat_id: str, text: str) -> None:
+    response = await bot.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+    )
+    response.raise_for_status()
+    body = response.json()
+    if not body.get("ok"):
+        raise RuntimeError(f"Telegram Bot API rejected message: {body}")
+
+
+async def main() -> None:
+    api_id = int(required("TELEGRAM_API_ID"))
+    api_hash = required("TELEGRAM_API_HASH")
+    session = required("TELEGRAM_SESSION_STRING")
+    source_raw = required("SOURCE_CHAT_ID")
+    source = int(source_raw) if source_raw.lstrip("-").isdigit() else source_raw
+    token = required("TELEGRAM_BOT_TOKEN")
+    destinations = {
+        "al_store": required("TELEGRAM_ALSTORE_CHAT_ID"),
+        "alxitter": required("TELEGRAM_ALXITTER_CHAT_ID"),
+    }
+    mapping = load_mapping(os.getenv("PRODUCT_LINK_MAP_JSON", "{}"))
+    state = load_state()
+    last_id = state["last_message_id"]
+
+    client = TelegramClient(StringSession(session), api_id, api_hash)
+    async with httpx.AsyncClient(timeout=25) as bot:
+        await client.start()
+        entity = await client.get_entity(source)
+        messages = await client.get_messages(entity, limit=100, min_id=last_id)
+        for message in reversed(messages):
+            message_id = int(message.id)
+            body = (message.raw_text or "").strip()
+            if body:
+                category = classify(body)
+                labels = {
+                    "new_product": "🆕 PRODUK BARU",
+                    "maintenance": "🛠 MAINTENANCE",
+                    "restored": "✅ NORMAL KEMBALI",
+                    "price_update": "💰 UPDATE HARGA",
+                    "stock_update": "📦 UPDATE STOK",
+                    "other": "📢 INFO DRIP",
+                }
+                source_link = f"https://t.me/c/{str(message.chat_id).replace('-100', '')}/{message_id}"
+                for target, chat_id in destinations.items():
+                    product_link = resolve_product_link(body, mapping, target)
+                    output = f"{labels[category]}\n\n{body}"
+                    if product_link:
+                        output += f"\n\n🛒 Link {target.upper()}: {product_link}"
+                    elif category == "new_product":
+                        output += "\n\n⚠️ Link toko belum dipetakan. Jangan gunakan link tebakan."
+                    output += f"\n\nSumber: {source_link}"
+                    await send(bot, token, chat_id, output)
+                log.info("Forwarded source message %s to both stores", message_id)
+            last_id = message_id
+            save_state(last_id)
+        log.info("Poll complete; latest processed message id=%s", last_id)
+        await client.disconnect()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
