@@ -27,6 +27,8 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Run code tests
+        run: pytest -q
       - name: Read Drip announcements and forward
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
