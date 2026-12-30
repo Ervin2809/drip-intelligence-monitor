@@ -15,6 +15,7 @@ from telethon.sessions import StringSession
 
 from app.classifier import classify
 from app.links import load_mapping, resolve_product_link, rewrite_all_links
+from app.translate import translate_to_indonesian
 
 load_dotenv()
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(message)s")
@@ -147,6 +148,8 @@ async def main() -> None:
                     "other": "📢 INFO DRIP",
                 }
                 safe_body = rewrite_all_links(body) if body else ""
+                if safe_body:
+                    safe_body = await translate_to_indonesian(bot, safe_body)
                 output = f"{labels[category]}\n\n{safe_body}".strip()
                 links = []
                 for target, label in (("al_store", "AL-STORE"), ("alxitter", "ALXITTER")):
