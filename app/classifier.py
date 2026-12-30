@@ -11,9 +11,9 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 
 def classify(text: str) -> str:
-    normalized = re.sub(r"\\s+", " ", text.casefold())
+    normalized = re.sub(r"\s+", " ", text.casefold())
     # Only label maintenance when Drip explicitly uses that word.
-    if re.search(r"\\bmaintenance\\b", normalized):
+    if re.search(r"\bmaintenance\b", normalized):
         return "maintenance"
     for category, keywords in RULES:
         if any(keyword in normalized for keyword in keywords):
