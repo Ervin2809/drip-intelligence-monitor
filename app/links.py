@@ -154,7 +154,7 @@ def _product_url(target: str, slug: str, product_id: str) -> str:
 
 
 def rewrite_all_links(text: str) -> str:
-    cleaned = URL_PATTERN.sub(STORE_LINKS, text)
+    cleaned = URL_PATTERN.sub("", text)
     for brand in (r"DripClientOfficial", r"Drip", r"Guru\\s*Gaming", r"GuruGaming"):
         cleaned = re.sub(brand, "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"[ \\t]{2,}", " ", cleaned)
