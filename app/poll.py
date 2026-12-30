@@ -104,6 +104,36 @@ async def send_media(bot: httpx.AsyncClient, client: TelegramClient, token: str,
     raise RuntimeError("Telegram media rate limit persisted after retries.")
 
 
+async def publish_broadcast(bot: httpx.AsyncClient, source_id: str, message_id: int, title: str, message: str) -> None:
+    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not service_key:
+        log.warning("Broadcast sync skipped: SUPABASE_SERVICE_ROLE_KEY is not configured")
+        return
+    base_url = os.getenv("SUPABASE_URL", "https://ajtlmaltpzxduqzgfvum.supabase.co").rstrip("/")
+    source_chat = str(source_id).replace("-100", "")
+    source_link = f"https://t.me/c/{source_chat}/{message_id}"
+    response = await bot.post(
+        f"{base_url}/rest/v1/broadcasts?on_conflict=external_id",
+        headers={
+            "apikey": service_key,
+            "Authorization": f"Bearer {service_key}",
+            "Prefer": "resolution=ignore-duplicates,return=minimal",
+            "Content-Type": "application/json",
+        },
+        json={
+            "app": "ALL",
+            "category": "telegram",
+            "title": title,
+            "message": message,
+            "link_url": source_link,
+            "status": "published",
+            "published_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+            "external_id": f"telegram:{source_id}:{message_id}",
+        },
+    )
+    response.raise_for_status()
+
+
 async def main() -> None:
     api_id = int(required("TELEGRAM_API_ID"))
     api_hash = required("TELEGRAM_API_HASH")
@@ -159,6 +189,7 @@ async def main() -> None:
                     await send_media(bot, client, token, destination, message, output)
                 elif output:
                     await send(bot, token, destination, output)
+                await publish_broadcast(bot, source_raw, message_id, labels[category], output)
                 await asyncio.sleep(3.2)
                 log.info("Forwarded source message %s (media=%s) to shared destination", message_id, has_media)
             last_id = message_id
