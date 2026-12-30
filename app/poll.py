@@ -6,6 +6,7 @@ import logging
 import io
 import os
 from pathlib import Path
+from datetime import datetime, timezone
 
 import httpx
 from dotenv import load_dotenv
@@ -127,7 +128,7 @@ async def publish_broadcast(bot: httpx.AsyncClient, source_id: str, message_id: 
             "message": message,
             "link_url": source_link,
             "status": "published",
-            "published_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+            "published_at": datetime.now(timezone.utc).isoformat(),
             "external_id": f"telegram:{source_id}:{message_id}",
         },
     )
