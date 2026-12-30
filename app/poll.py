@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import io
 import os
 from pathlib import Path
 
@@ -63,6 +64,46 @@ async def send(bot: httpx.AsyncClient, token: str, chat_id: str, text: str) -> N
     raise RuntimeError("Telegram rate limit persisted after retries; will resume on next run.")
 
 
+async def send_media(bot: httpx.AsyncClient, client: TelegramClient, token: str, chat_id: str, message, caption: str) -> None:
+    buffer = io.BytesIO()
+    downloaded = await client.download_media(message, file=buffer)
+    if not downloaded:
+        raise RuntimeError(f"Could not download source media for message {message.id}")
+    buffer.seek(0)
+    if message.photo:
+        method, field, filename, mime = "sendPhoto", "photo", f"drip-{message.id}.jpg", "image/jpeg"
+    elif message.video:
+        method, field, filename, mime = "sendVideo", "video", f"drip-{message.id}.mp4", "video/mp4"
+    else:
+        mime = getattr(message.document, "mime_type", None) or "application/octet-stream"
+        if mime.startswith("video/"):
+            method, field, filename = "sendVideo", "video", f"drip-{message.id}"
+        elif mime.startswith("image/"):
+            method, field, filename = "sendPhoto", "photo", f"drip-{message.id}"
+        else:
+            method, field, filename = "sendDocument", "document", f"drip-{message.id}"
+    url = f"https://api.telegram.org/bot{token}/{method}"
+    files = {field: (filename, buffer.getvalue(), mime)}
+    data = {"chat_id": chat_id}
+    if caption:
+        data["caption"] = caption[:1024]
+    for _ in range(8):
+        response = await bot.post(url, data=data, files=files)
+        result = response.json()
+        if response.status_code == 429:
+            wait_for = max(int(result.get("parameters", {}).get("retry_after", 5)), 3)
+            log.warning("Telegram media rate limit; waiting %s seconds", wait_for)
+            await asyncio.sleep(wait_for)
+            continue
+        response.raise_for_status()
+        if not result.get("ok"):
+            raise RuntimeError(f"Telegram Bot API rejected media: {result}")
+        if len(caption) > 1024:
+            await send(bot, token, chat_id, caption[1024:])
+        return
+    raise RuntimeError("Telegram media rate limit persisted after retries.")
+
+
 async def main() -> None:
     api_id = int(required("TELEGRAM_API_ID"))
     api_hash = required("TELEGRAM_API_HASH")
@@ -92,8 +133,9 @@ async def main() -> None:
         for message in list(reversed(messages))[:15]:
             message_id = int(message.id)
             body = (message.raw_text or "").strip()
-            if body:
-                category = classify(body)
+            has_media = bool(message.media)
+            if body or has_media:
+                category = classify(body) if body else "other"
                 labels = {
                     "new_product": "🆕 PRODUK BARU",
                     "maintenance": "🛠 MAINTENANCE",
@@ -102,21 +144,23 @@ async def main() -> None:
                     "stock_update": "📦 UPDATE STOK",
                     "other": "📢 INFO DRIP",
                 }
-                # Replace every Drip URL before forwarding; do not expose source links.
-                safe_body = rewrite_all_links(body)
-                output = f"{labels[category]}\n\n{safe_body}"
+                safe_body = rewrite_all_links(body) if body else ""
+                output = f"{labels[category]}\\n\\n{safe_body}".strip()
                 links = []
                 for target, label in (("al_store", "AL-STORE"), ("alxitter", "ALXITTER")):
-                    product_link = resolve_product_link(body, mapping, target)
+                    product_link = resolve_product_link(body, mapping, target) if body else None
                     if product_link:
                         links.append(f"🛒 Link {label}: {product_link}")
                 if links:
-                    output += "\n\n" + "\n".join(links)
+                    output += "\\n\\n" + "\\n".join(links)
                 elif category == "new_product":
-                    output += "\n\n⚠️ Link toko belum dipetakan. Jangan gunakan link tebakan."
-                await send(bot, token, destination, output)
+                    output += "\\n\\n⚠️ Link toko belum dipetakan. Jangan gunakan link tebakan."
+                if has_media:
+                    await send_media(bot, client, token, destination, message, output)
+                elif output:
+                    await send(bot, token, destination, output)
                 await asyncio.sleep(3.2)
-                log.info("Forwarded source message %s to shared destination", message_id)
+                log.info("Forwarded source message %s (media=%s) to shared destination", message_id, has_media)
             last_id = message_id
             save_state(last_id)
         log.info("Poll complete; latest processed message id=%s", last_id)
