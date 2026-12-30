@@ -40,6 +40,8 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_DESTINATION_CHAT_ID: ${{ secrets.TELEGRAM_DESTINATION_CHAT_ID }}
           PRODUCT_LINK_MAP_JSON: ${{ secrets.PRODUCT_LINK_MAP_JSON }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_URL: https://ajtlmaltpzxduqzgfvum.supabase.co
         run: python -m app.poll
       - name: Save polling cursor
         run: |
