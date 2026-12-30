@@ -154,11 +154,12 @@ def _product_url(target: str, slug: str, product_id: str) -> str:
 
 
 def rewrite_all_links(text: str) -> str:
+    # Remove Drip source URLs; only verified product-specific store links are appended.
     cleaned = URL_PATTERN.sub("", text)
-    for brand in (r"DripClientOfficial", r"Drip", r"Guru\\s*Gaming", r"GuruGaming"):
+    for brand in (r"DripClientOfficial", r"Drip", r"Guru\s*Gaming", r"GuruGaming"):
         cleaned = re.sub(brand, "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"[ \\t]{2,}", " ", cleaned)
-    cleaned = re.sub(r"\\n[ \\t]*\\n(?:[ \\t]*\\n)+", "\\n\\n", cleaned)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", cleaned)
     return cleaned.strip()
 
 
