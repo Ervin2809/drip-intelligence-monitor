@@ -145,16 +145,16 @@ async def main() -> None:
                     "other": "📢 INFO DRIP",
                 }
                 safe_body = rewrite_all_links(body) if body else ""
-                output = f"{labels[category]}\\n\\n{safe_body}".strip()
+                output = f"{labels[category]}\n\n{safe_body}".strip()
                 links = []
                 for target, label in (("al_store", "AL-STORE"), ("alxitter", "ALXITTER")):
                     product_link = resolve_product_link(body, mapping, target) if body else None
                     if product_link:
                         links.append(f"🛒 Link {label}: {product_link}")
                 if links:
-                    output += "\\n\\n" + "\\n".join(links)
+                    output += "\n\n" + "\n".join(links)
                 elif category == "new_product":
-                    output += "\\n\\n⚠️ Link toko belum dipetakan. Jangan gunakan link tebakan."
+                    output += "\n\n⚠️ Link toko belum dipetakan. Jangan gunakan link tebakan."
                 if has_media:
                     await send_media(bot, client, token, destination, message, output)
                 elif output:
