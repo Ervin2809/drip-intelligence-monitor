@@ -178,18 +178,18 @@ async def main() -> None:
             save_state(latest_destination_id, True, BROADCAST_STATE_PATH)
             log.info("Initialized Informasi Al Broadcast cursor at message id=%s; skipped existing group messages", latest_destination_id)
         else:
-            new_group_messages = await client.get_messages(destination_entity, limit=100, min_id=broadcast_last_id)
-            for group_message in reversed(new_group_messages):
-                group_message_id = int(group_message.id)
-                group_text = (group_message.raw_text or "").strip()
-                if not group_text and group_message.media:
-                    group_text = "Ada lampiran foto/video dari grup Informasi Al. Buka pesan sumber untuk melihat media."
-                if group_text:
-                    group_link = f"https://t.me/c/{str(destination).replace('-100', '')}/{group_message_id}"
-                    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-                    if not service_key:
-                        log.warning("Informasi Al -> Broadcast sync skipped: SUPABASE_SERVICE_ROLE_KEY is not configured")
-                    else:
+            service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+            if not service_key:
+                log.warning("Informasi Al -> Broadcast sync paused: add SUPABASE_SERVICE_ROLE_KEY; cursor was not advanced")
+            else:
+                new_group_messages = await client.get_messages(destination_entity, limit=100, min_id=broadcast_last_id)
+                for group_message in reversed(new_group_messages):
+                    group_message_id = int(group_message.id)
+                    group_text = (group_message.raw_text or "").strip()
+                    if not group_text and group_message.media:
+                        group_text = "Ada lampiran foto/video dari grup Informasi Al. Buka pesan sumber untuk melihat media."
+                    if group_text:
+                        group_link = f"https://t.me/c/{str(destination).replace('-100', '')}/{group_message_id}"
                         base_url = os.getenv("SUPABASE_URL", "https://ajtlmaltpzxduqzgfvum.supabase.co").rstrip("/")
                         response = await bot.post(
                             f"{base_url}/rest/v1/broadcasts?on_conflict=external_id",
@@ -212,8 +212,8 @@ async def main() -> None:
                         )
                         response.raise_for_status()
                         log.info("Mirrored Informasi Al message %s to Broadcast", group_message_id)
-                broadcast_last_id = group_message_id
-                save_state(broadcast_last_id, True, BROADCAST_STATE_PATH)
+                    broadcast_last_id = group_message_id
+                    save_state(broadcast_last_id, True, BROADCAST_STATE_PATH)
         await client.disconnect()
 
 
