@@ -65,16 +65,27 @@ async def send(bot: httpx.AsyncClient, token: str, chat_id: str, text: str) -> N
     raise RuntimeError("Telegram rate limit persisted after retries; will resume on next run.")
 
 
-async def send_media(bot: httpx.AsyncClient, client: TelegramClient, token: str, chat_id: str, message, caption: str) -> None:
-    # Forward the original Telegram message directly. This avoids downloading and re-uploading
-    # large files, and preserves the original media without imposing a local file-size limit.
-    destination = int(chat_id) if chat_id.lstrip("-").isdigit() else chat_id
-    try:
-        await client.forward_messages(destination, message)
-        log.info("Forwarded original media message %s directly (no download)", message.id)
-    except Exception as exc:
-        log.exception("Direct media forward failed for source message %s: %s", message.id, exc)
-        raise
+async def send_media(bot: httpx.AsyncClient, token: str, source_chat_id: str, chat_id: str, message_id: int, caption: str) -> None:
+    # Telegram copyMessage copies media server-side (no download/re-upload) and lets us
+    # replace the caption with the translated and link-rewritten text.
+    url = f"https://api.telegram.org/bot{token}/copyMessage"
+    response = await bot.post(
+        url,
+        json={
+            "chat_id": chat_id,
+            "from_chat_id": source_chat_id,
+            "message_id": message_id,
+            "caption": caption[:1024],
+            "disable_notification": False,
+        },
+    )
+    body = response.json()
+    if response.status_code >= 400 or not body.get("ok"):
+        raise RuntimeError(
+            "Telegram copyMessage failed. The bot must have access to the Drip source chat. "
+            f"API response: {body}"
+        )
+    log.info("Copied media message %s with translated/rewritten caption (no download)", message_id)
 
 
 async def main() -> None:
@@ -131,9 +142,9 @@ async def main() -> None:
                 elif category == "new_product":
                     output += "\n\n⚠️ Link toko belum dipetakan. Jangan gunakan link tebakan."
                 if has_media:
-                    await send_media(bot, client, token, destination, message, output)
+                    await send_media(bot, token, source_raw, destination, message_id, output)
                     if not body:
-                        log.info("Media-only source message %s processed; attachment may have been skipped on timeout", message_id)
+                        log.info("Media-only source message %s copied without downloading", message_id)
                 elif output:
                     await send(bot, token, destination, output)
                 await asyncio.sleep(3.2)
