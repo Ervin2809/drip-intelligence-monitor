@@ -66,48 +66,15 @@ async def send(bot: httpx.AsyncClient, token: str, chat_id: str, text: str) -> N
 
 
 async def send_media(bot: httpx.AsyncClient, client: TelegramClient, token: str, chat_id: str, message, caption: str) -> None:
-    buffer = io.BytesIO()
+    # Forward the original Telegram message directly. This avoids downloading and re-uploading
+    # large files, and preserves the original media without imposing a local file-size limit.
+    destination = int(chat_id) if chat_id.lstrip("-").isdigit() else chat_id
     try:
-        downloaded = await asyncio.wait_for(client.download_media(message, file=buffer), timeout=20)
+        await client.forward_messages(destination, message)
+        log.info("Forwarded original media message %s directly (no download)", message.id)
     except Exception as exc:
-        log.warning("Media download failed for message %s: %s", message.id, exc)
-        return
-    if not downloaded:
-        log.warning("Could not download source media for message %s; skipping attachment", message.id)
-        return
-    buffer.seek(0)
-    if message.photo:
-        method, field, filename, mime = "sendPhoto", "photo", f"drip-{message.id}.jpg", "image/jpeg"
-    elif message.video:
-        method, field, filename, mime = "sendVideo", "video", f"drip-{message.id}.mp4", "video/mp4"
-    else:
-        mime = getattr(message.document, "mime_type", None) or "application/octet-stream"
-        if mime.startswith("video/"):
-            method, field, filename = "sendVideo", "video", f"drip-{message.id}"
-        elif mime.startswith("image/"):
-            method, field, filename = "sendPhoto", "photo", f"drip-{message.id}"
-        else:
-            method, field, filename = "sendDocument", "document", f"drip-{message.id}"
-    url = f"https://api.telegram.org/bot{token}/{method}"
-    files = {field: (filename, buffer.getvalue(), mime)}
-    data = {"chat_id": chat_id}
-    if caption:
-        data["caption"] = caption[:1024]
-    for _ in range(8):
-        response = await bot.post(url, data=data, files=files)
-        result = response.json()
-        if response.status_code == 429:
-            wait_for = max(int(result.get("parameters", {}).get("retry_after", 5)), 3)
-            log.warning("Telegram media rate limit; waiting %s seconds", wait_for)
-            await asyncio.sleep(wait_for)
-            continue
-        response.raise_for_status()
-        if not result.get("ok"):
-            raise RuntimeError(f"Telegram Bot API rejected media: {result}")
-        if len(caption) > 1024:
-            await send(bot, token, chat_id, caption[1024:])
-        return
-    raise RuntimeError("Telegram media rate limit persisted after retries.")
+        log.exception("Direct media forward failed for source message %s: %s", message.id, exc)
+        raise
 
 
 async def main() -> None:
