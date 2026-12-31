@@ -67,9 +67,14 @@ async def send(bot: httpx.AsyncClient, token: str, chat_id: str, text: str) -> N
 
 async def send_media(bot: httpx.AsyncClient, client: TelegramClient, token: str, chat_id: str, message, caption: str) -> None:
     buffer = io.BytesIO()
-    downloaded = await client.download_media(message, file=buffer)
+    try:
+        downloaded = await asyncio.wait_for(client.download_media(message, file=buffer), timeout=20)
+    except Exception as exc:
+        log.warning("Media download failed for message %s: %s", message.id, exc)
+        return
     if not downloaded:
-        raise RuntimeError(f"Could not download source media for message {message.id}")
+        log.warning("Could not download source media for message %s; skipping attachment", message.id)
+        return
     buffer.seek(0)
     if message.photo:
         method, field, filename, mime = "sendPhoto", "photo", f"drip-{message.id}.jpg", "image/jpeg"
@@ -129,9 +134,9 @@ async def main() -> None:
             await client.disconnect()
             return
 
-        messages = await client.get_messages(entity, limit=100, min_id=last_id)
-        # Keep each run below Telegram group rate limits; remaining messages continue next scheduled run.
-        for message in list(reversed(messages))[:15]:
+        # Always prioritize the newest five unseen announcements so an old media item cannot block newer posts.
+        messages = await client.get_messages(entity, limit=5, min_id=last_id)
+        for message in reversed(messages):
             message_id = int(message.id)
             body = (message.raw_text or "").strip()
             has_media = bool(message.media)
@@ -160,6 +165,8 @@ async def main() -> None:
                     output += "\n\n⚠️ Link toko belum dipetakan. Jangan gunakan link tebakan."
                 if has_media:
                     await send_media(bot, client, token, destination, message, output)
+                    if not body:
+                        log.info("Media-only source message %s processed; attachment may have been skipped on timeout", message_id)
                 elif output:
                     await send(bot, token, destination, output)
                 await asyncio.sleep(3.2)
