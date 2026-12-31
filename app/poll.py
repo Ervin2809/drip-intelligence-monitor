@@ -6,7 +6,6 @@ import logging
 import io
 import os
 from pathlib import Path
-from datetime import datetime, timezone
 
 import httpx
 from dotenv import load_dotenv
@@ -21,7 +20,6 @@ load_dotenv()
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("drip-poller")
 STATE_PATH = Path(os.getenv("STATE_PATH", "data/seen.json"))
-BROADCAST_STATE_PATH = Path(os.getenv("BROADCAST_STATE_PATH", "data/broadcast_seen.json"))
 
 
 def required(name: str) -> str:
@@ -170,53 +168,6 @@ async def main() -> None:
             save_state(last_id)
         log.info("Poll complete; latest processed message id=%s", last_id)
 
-        # Mirror every new message visible in the Informasi Al destination group.
-        # A separate cursor keeps this independent from the Drip source monitor.
-        broadcast_state = load_state(BROADCAST_STATE_PATH)
-        broadcast_last_id = broadcast_state["last_message_id"]
-        destination_entity = await client.get_entity(int(destination) if destination.lstrip("-").isdigit() else destination)
-        if not broadcast_state.get("baseline_initialized", False):
-            latest_destination = await client.get_messages(destination_entity, limit=1)
-            latest_destination_id = int(latest_destination[0].id) if latest_destination else broadcast_last_id
-            save_state(latest_destination_id, True, BROADCAST_STATE_PATH)
-            log.info("Initialized Informasi Al Broadcast cursor at message id=%s; skipped existing group messages", latest_destination_id)
-        else:
-            service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-            if not service_key:
-                log.warning("Informasi Al -> Broadcast sync paused: add SUPABASE_SERVICE_ROLE_KEY; cursor was not advanced")
-            else:
-                new_group_messages = await client.get_messages(destination_entity, limit=100, min_id=broadcast_last_id)
-                for group_message in reversed(new_group_messages):
-                    group_message_id = int(group_message.id)
-                    group_text = (group_message.raw_text or "").strip()
-                    if not group_text and group_message.media:
-                        group_text = "Ada lampiran foto/video dari grup Informasi Al. Buka pesan sumber untuk melihat media."
-                    if group_text:
-                        group_link = f"https://t.me/c/{str(destination).replace('-100', '')}/{group_message_id}"
-                        base_url = os.getenv("SUPABASE_URL", "https://ajtlmaltpzxduqzgfvum.supabase.co").rstrip("/")
-                        response = await bot.post(
-                            f"{base_url}/rest/v1/broadcasts?on_conflict=external_id",
-                            headers={
-                                "apikey": service_key,
-                                "Authorization": f"Bearer {service_key}",
-                                "Prefer": "resolution=ignore-duplicates,return=minimal",
-                                "Content-Type": "application/json",
-                            },
-                            json={
-                                "app": "ALL",
-                                "category": "telegram",
-                                "title": "Informasi Al",
-                                "message": group_text[:5000],
-                                "link_url": group_link,
-                                "status": "published",
-                                "published_at": datetime.now(timezone.utc).isoformat(),
-                                "external_id": f"informasi-al:{destination}:{group_message_id}",
-                            },
-                        )
-                        response.raise_for_status()
-                        log.info("Mirrored Informasi Al message %s to Broadcast", group_message_id)
-                    broadcast_last_id = group_message_id
-                    save_state(broadcast_last_id, True, BROADCAST_STATE_PATH)
         await client.disconnect()
 
 
